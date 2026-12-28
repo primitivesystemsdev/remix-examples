@@ -22,18 +22,23 @@ export const headers = () => ({ "Cache-Control": "private, no-store" });
 export async function loader({ request }: LoaderFunctionArgs) {
   const session = await sessions.getSession(request.headers.get("Cookie"));
   const ticket = session.get("ticket");
+  const formId = ticket?.formId ?? null;
   if (!ticket)
-    return json({ status: "new", attempts: 0 }, { headers: headers() });
+    return json({ status: "new", attempts: 0, formId }, { headers: headers() });
 
   try {
     const run = await readExport(ticket);
     return json(
-      { status: run?.status ?? "ready", attempts: run?.attempts.length ?? 0 },
+      {
+        status: run?.status ?? "ready",
+        attempts: run?.attempts.length ?? 0,
+        formId,
+      },
       { headers: headers() },
     );
   } catch (error) {
     const status = isTrialLimit(error) ? "limited" : "unavailable";
-    return json({ status, attempts: null }, { headers: headers() });
+    return json({ status, attempts: null, formId }, { headers: headers() });
   }
 }
 
@@ -44,11 +49,21 @@ export async function action({ request }: ActionFunctionArgs) {
   }
   const session = await sessions.getSession(request.headers.get("Cookie"));
   const ticket = session.get("ticket");
-  const intent = (await request.formData()).get("intent");
+  const form = await request.formData();
+  // Another tab can replace the trial while this form is still open.
+  if (form.get("formId") !== (ticket?.formId ?? null)) {
+    return json(
+      "The trial changed. Check the current trial before continuing.",
+      {
+        status: 409,
+      },
+    );
+  }
+  const intent = form.get("intent");
   try {
     if (intent === "prepare" && !ticket) {
       const { id, token } = await client().trials.create();
-      session.set("ticket", { id, token });
+      session.set("ticket", { id, token, formId: crypto.randomUUID() });
       return redirect("/", {
         headers: { "Set-Cookie": await sessions.commitSession(session) },
       });
@@ -77,7 +92,7 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 export default function Export() {
-  const { status, attempts } = useLoaderData<typeof loader>();
+  const { status, attempts, formId } = useLoaderData<typeof loader>();
   const error = useActionData<typeof action>();
   const navigation = useNavigation();
   const revalidator = useRevalidator();
@@ -132,6 +147,7 @@ export default function Export() {
         <p role="alert">{error}</p>
       ) : null}
       <Form method="post">
+        {formId ? <input type="hidden" name="formId" value={formId} /> : null}
         <fieldset disabled={navigation.state !== "idle"}>
           <legend>Export controls</legend>
           {status === "new" ? (

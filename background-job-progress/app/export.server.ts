@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { Jobs, JobsError } from "@primitivesystemsdev/sdk";
 import { createMemorySessionStorage } from "@remix-run/node";
 
-// Keep the trial token on this server. A browser receives only a session ID.
-type Ticket = { id: string; token: string };
+// Keep the trial ID and token on this server. The form ID detects stale tabs.
+type Ticket = { id: string; token: string; formId: string };
 export const sessions = createMemorySessionStorage<{ ticket: Ticket }>({
   cookie: {
     name: "export-session",

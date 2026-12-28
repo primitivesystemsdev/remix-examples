@@ -22,6 +22,8 @@ The page starts locally. **Prepare free trial** contacts the hosted Primitive Sy
 3. Download the CSV. [The resource route](app/routes/report%5B.%5Dcsv.ts) looks up the current session's successful run on the server and checks the bytes against the file metadata. Opening `/report.csv` in a fresh private window should return 404.
 4. Choose **Delete trial** to request cleanup and clear the session.
 
+If you replace a trial in another tab, the old form can no longer start an export or delete the replacement. Reload the page to check the current trial.
+
 [Server-only session storage](app/export.server.ts) keeps the trial token out of the browser. Restarting the server loses this in-memory session. Use the example locally. A public service needs authentication, durable owner-scoped storage, a stable session secret, HTTPS cookies and rate limits. The demo's key covers one fixed export per trial. Use a separate durable key for each real export.
 
 ## Related Links
