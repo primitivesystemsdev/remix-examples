@@ -24,6 +24,10 @@ export function client(ticket?: Ticket) {
   });
 }
 
+export function isTrialLimit(error: unknown) {
+  return error instanceof JobsError && error.status === 429;
+}
+
 // Each trial belongs to one session and has only one logical export.
 export async function readExport(ticket: Ticket) {
   const trial = await client(ticket).trials.get(ticket.id);

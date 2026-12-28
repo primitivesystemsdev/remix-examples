@@ -9,7 +9,13 @@ import {
 } from "@remix-run/react";
 import { useEffect } from "react";
 
-import { client, deleteTrial, readExport, sessions } from "~/export.server";
+import {
+  client,
+  deleteTrial,
+  isTrialLimit,
+  readExport,
+  sessions,
+} from "~/export.server";
 
 export const headers = () => ({ "Cache-Control": "private, no-store" });
 
@@ -25,8 +31,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
       { status: run?.status ?? "ready", attempts: run?.attempts.length ?? 0 },
       { headers: headers() },
     );
-  } catch {
-    return json({ status: "unavailable", attempts: 0 }, { headers: headers() });
+  } catch (error) {
+    const status = isTrialLimit(error) ? "limited" : "unavailable";
+    return json({ status, attempts: null }, { headers: headers() });
   }
 }
 
@@ -60,7 +67,8 @@ export async function action({ request }: ActionFunctionArgs) {
         headers: { "Set-Cookie": await sessions.destroySession(session) },
       });
     }
-  } catch {
+  } catch (error) {
+    if (isTrialLimit(error)) return json("limited", { status: 429 });
     return json("Could not confirm the request. Refresh to check its status.", {
       status: 503,
     });
@@ -73,13 +81,16 @@ export default function Export() {
   const error = useActionData<typeof action>();
   const navigation = useNavigation();
   const revalidator = useRevalidator();
-  const pending = [
-    "queued",
-    "starting",
-    "running",
-    "retry_wait",
-    "cancel_requested",
-  ].includes(status);
+  const limited = status === "limited" || error === "limited";
+  const pending =
+    !limited &&
+    [
+      "queued",
+      "starting",
+      "running",
+      "retry_wait",
+      "cancel_requested",
+    ].includes(status);
 
   useEffect(() => {
     if (!pending || revalidator.state !== "idle") return;
@@ -98,7 +109,7 @@ export default function Export() {
         You can reload this page without starting over.
       </p>
       <p role="status">
-        Status: {status}. Attempts: {attempts}.
+        Status: {status}.{attempts !== null ? ` Attempts: ${attempts}.` : null}
       </p>
       {pending ? (
         <p>
@@ -107,23 +118,30 @@ export default function Export() {
         </p>
       ) : null}
       {status === "succeeded" ? <a href="/report.csv">Download CSV</a> : null}
-      {status === "unavailable" ? (
+      {status === "unavailable" && !limited ? (
         <p>
           Refresh to retry or delete the trial. Trials expire after one hour.
         </p>
       ) : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {limited ? (
+        <p role="alert">
+          Free trial limit reached (HTTP 429). Stop here. If you already have a
+          trial, reload this page later to check it without submitting again.
+        </p>
+      ) : error ? (
+        <p role="alert">{error}</p>
+      ) : null}
       <Form method="post">
         <fieldset disabled={navigation.state !== "idle"}>
           <legend>Export controls</legend>
           {status === "new" ? (
-            <button name="intent" value="prepare">
+            <button name="intent" value="prepare" disabled={limited}>
               Prepare free trial
             </button>
           ) : (
             <>
               {status === "ready" ? (
-                <button name="intent" value="start">
+                <button name="intent" value="start" disabled={limited}>
                   Start export
                 </button>
               ) : null}
